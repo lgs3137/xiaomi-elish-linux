@@ -1,0 +1,11 @@
+[Unit]
+Description=Initialize Xiaomi Pad 5 Pro ALSA UCM2 Speaker routing
+After=sound.target systemd-modules-load.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'command -v alsaucm >/dev/null 2>&1 && [ -e /proc/asound/card0 ] && alsaucm -c hw:0 set _verb HiFi set _enadev Speaker 2>/dev/null || true'
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

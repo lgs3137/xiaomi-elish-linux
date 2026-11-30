@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+description="Mark current boot slot as successful (Qualcomm A/B)"
+
+depend() {
+    need localmount
+}
+
+start() {
+    ebegin "Marking current Qualcomm A/B boot slot as successful"
+    /usr/local/bin/qbootctl -m
+    eend $?
+}

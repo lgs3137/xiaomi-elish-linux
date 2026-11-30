@@ -1,0 +1,42 @@
+#!/sbin/openrc-run
+description="PCIe rescan and factory/fallback MAC setup for QCA6390 WiFi"
+
+depend() {
+    need localmount
+    before net
+}
+
+start() {
+    ebegin "Rescanning PCIe bus for QCA6390 WiFi"
+    local i w mid mac cur
+    if [ -d /sys/bus/pci/devices/0000:01:00.0 ] && [ ! -e /sys/bus/pci/devices/0000:01:00.0/driver ]; then
+        echo 1 > /sys/bus/pci/devices/0000:01:00.0/remove 2>/dev/null || true
+        sleep 1
+    fi
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        [ -e /sys/bus/pci/devices/0000:01:00.0/driver ] && break
+        echo 1 > /sys/bus/pci/rescan 2>/dev/null || true
+        sleep 2
+    done
+    for w in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+        [ -r /sys/class/net/wlan0/address ] && break
+        sleep 1
+    done
+    if [ -r /sys/class/net/wlan0/address ] && command -v ip >/dev/null 2>&1; then
+        mac=""
+        if [ -r /mnt/vendor/persist/wlan/wlan_mac.bin ]; then
+            mac="$(sed -n 's/^wlan0=\([0-9A-Fa-f]\{2\}\)\([0-9A-Fa-f]\{2\}\)\([0-9A-Fa-f]\{2\}\)\([0-9A-Fa-f]\{2\}\)\([0-9A-Fa-f]\{2\}\)\([0-9A-Fa-f]\{2\}\).*/\1:\2:\3:\4:\5:\6/p' /mnt/vendor/persist/wlan/wlan_mac.bin | head -n1 | tr 'A-F' 'a-f')"
+        fi
+        cur="$(cat /sys/class/net/wlan0/address 2>/dev/null || true)"
+        if [ -n "$mac" ] && [ "$cur" != "$mac" ]; then
+            ip link set dev wlan0 down 2>/dev/null || true
+            ip link set dev wlan0 address "$mac" 2>/dev/null || true
+        elif [ "$cur" = "00:00:00:00:00:00" ]; then
+            mid="$(tr -dc "0-9a-fA-F" < /etc/machine-id 2>/dev/null | head -c 10)"
+            [ ${#mid} -eq 10 ] || mid="1122334455"
+            mac="$(printf "02:%s:%s:%s:%s:%s" "${mid:0:2}" "${mid:2:2}" "${mid:4:2}" "${mid:6:2}" "${mid:8:2}")"
+            ip link set dev wlan0 address "$mac" 2>/dev/null || true
+        fi
+    fi
+    eend 0
+}

@@ -1,0 +1,12 @@
+#!/sbin/openrc-run
+description="Auto-expand elish rootfs and ESP partitions to fill disk"
+
+depend() {
+    need localmount
+}
+
+start() {
+    ebegin "Expanding rootfs and ESP filesystems if needed"
+    /usr/local/bin/elish-resize-fs.sh
+    eend $?
+}

@@ -1,0 +1,19 @@
+#!/sbin/openrc-run
+description="Xiaomi Pad 5 Pro (elish) USB RNDIS Gadget Network (172.16.42.1/24)"
+
+depend() {
+    need localmount
+    before net
+}
+
+start() {
+    ebegin "Starting USB RNDIS gadget (172.16.42.1/24)"
+    /usr/local/bin/elish-usb-rndis.sh start
+    eend $?
+}
+
+stop() {
+    ebegin "Stopping USB RNDIS gadget"
+    /usr/local/bin/elish-usb-rndis.sh stop
+    eend $?
+}

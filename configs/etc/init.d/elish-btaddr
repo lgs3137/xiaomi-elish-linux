@@ -1,0 +1,13 @@
+#!/sbin/openrc-run
+description="Program elish factory Bluetooth address"
+
+depend() {
+    need localmount
+    before bluetooth bluetoothd
+}
+
+start() {
+    ebegin "Programming elish Bluetooth address"
+    /usr/local/bin/elish-btaddr.sh
+    eend $?
+}

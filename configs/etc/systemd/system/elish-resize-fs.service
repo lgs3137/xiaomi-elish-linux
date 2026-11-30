@@ -1,0 +1,13 @@
+[Unit]
+Description=Auto-expand elish rootfs and ESP partitions to fill disk
+DefaultDependencies=no
+After=local-fs.target
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/elish-resize-fs.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

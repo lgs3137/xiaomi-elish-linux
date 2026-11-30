@@ -1,0 +1,14 @@
+[Unit]
+Description=Xiaomi Pad 5 Pro (elish) USB RNDIS Gadget Network (172.16.42.1/24)
+After=local-fs.target systemd-modules-load.service
+Wants=network-pre.target
+Before=network.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/elish-usb-rndis.sh start
+ExecStop=/usr/local/bin/elish-usb-rndis.sh stop
+
+[Install]
+WantedBy=multi-user.target

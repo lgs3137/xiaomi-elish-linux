@@ -1,0 +1,14 @@
+[Unit]
+Description=Program elish factory Bluetooth address
+After=mnt-vendor-persist.mount
+Before=bluetooth.service
+Requires=mnt-vendor-persist.mount
+
+[Service]
+Type=oneshot
+TimeoutStartSec=45
+ExecStart=/usr/local/bin/elish-btaddr.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target bluetooth.target
