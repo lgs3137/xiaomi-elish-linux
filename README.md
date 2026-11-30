@@ -79,6 +79,10 @@ sudo elish-verify
 - [编译指南（中文）](docs/BUILD_GUIDE.md) | [Build Guide (EN)](docs/BUILD_GUIDE_EN.md)
 - [集成与刷机指南（中文）](docs/INTEGRATION_GUIDE.md) | [Integration & Flashing Guide (EN)](docs/INTEGRATION_GUIDE_EN.md)
 
+## 致谢
+
+- [luckyle7749/elish-alarm](https://github.com/luckyle7749/elish-alarm)
+
 ## 许可证
 
 内核补丁与脚本遵循各自上游项目的许可条款。
