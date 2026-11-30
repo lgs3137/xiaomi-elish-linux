@@ -1,0 +1,260 @@
+name: Build Fastboot Firmware
+
+on:
+  workflow_dispatch:
+    inputs:
+      distro_name:
+        description: 'Linux 发行版本名称 (如 Deepin, Ubuntu, Debian, Arch)'
+        required: true
+        default: 'Deepin'
+        type: string
+      rootfs_url:
+        description: 'Linux 发行版本 rootfs 下载地址 (.tar.gz/.tar.xz/.tar.zst)'
+        required: true
+        default: 'https://github.com/deepin-community/deepin-rootfs/releases/download/v1.6.0/deepin-wsl-rootfs-arm64.tar.gz'
+        type: string
+      root_password:
+        description: 'root 密码 (留空则默认使用发行版本名称)'
+        required: false
+        default: ''
+        type: string
+      force_rebuild_kernel:
+        description: '是否强制重新编译内核驱动包 (默认否，使用最近一次成功构建的内核驱动包)'
+        required: false
+        default: false
+        type: boolean
+      kernel_branch:
+        description: '强制重新编译内核时使用的分支 (默认 7.3.0-dev)'
+        required: false
+        default: '7.3.0-dev'
+        type: string
+      extra_pkgs:
+        description: '可选自定义追加安装依赖包 (空格分隔，留空则仅安装项目基础依赖)'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-firmware:
+    name: Build ${{ inputs.distro_name }} Firmware
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup build environment
+        run: ./elish.sh setup
+
+      - name: Prepare kernel driver package
+        id: drv
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          DRIVER_SOURCE=""
+          KERNEL_INFO=""
+
+          if [ "${{ inputs.force_rebuild_kernel }}" != "true" ]; then
+            LATEST_TAG="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=30" \
+              --jq '.[] | select(.draft == false) | select([.assets[].name | startswith("elish-driver-pkg-")] | any) | .tag_name' \
+              | head -n1 || true)"
+            if [ -n "$LATEST_TAG" ]; then
+              echo "Found latest driver release: $LATEST_TAG"
+              mkdir -p build/dl-drv
+              gh release download "$LATEST_TAG" --dir build/dl-drv --pattern 'elish-driver-pkg-*'
+              if ls build/dl-drv/elish-driver-pkg-*.tar.gz.part-* >/dev/null 2>&1; then
+                cat build/dl-drv/elish-driver-pkg-*.tar.gz.part-* > dist/elish-driver-pkg-latest.tar.gz
+              else
+                PKG_MATCH="$(find build/dl-drv -maxdepth 1 -name 'elish-driver-pkg-*.tar.gz' | head -n1)"
+                cp -f "$PKG_MATCH" dist/elish-driver-pkg-latest.tar.gz
+              fi
+              DRIVER_SOURCE="复用 Release \`${LATEST_TAG}\`"
+              KERNEL_INFO="$(tar -xOzf dist/elish-driver-pkg-latest.tar.gz --wildcards '*/VERSION' 2>/dev/null | grep -E '^(KVER|KERNEL_BRANCH)=' | tr '\n' ' ' || true)"
+            else
+              echo "No existing driver release found; falling back to building kernel from source."
+            fi
+          fi
+
+          if [ ! -f dist/elish-driver-pkg-latest.tar.gz ]; then
+            ./elish.sh kernel --branch "${{ inputs.kernel_branch }}"
+            ./elish.sh package
+            source build/kernel-out/kernel.env
+            KERNEL_COMMIT="$(git -C build/linux-src rev-parse --short HEAD)"
+            DRIVER_SOURCE="本次源码编译 (分支 \`${KERNEL_BRANCH}\`, Commit \`${KERNEL_COMMIT}\`)"
+            KERNEL_INFO="KVER=${KVER} KERNEL_BRANCH=${KERNEL_BRANCH}"
+          fi
+
+          {
+            echo "driver_source=${DRIVER_SOURCE}"
+            echo "kernel_info=${KERNEL_INFO}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download rootfs archive
+        id: rootfs
+        run: |
+          set -euo pipefail
+          mkdir -p build/rootfs-dl
+          URL="${{ inputs.rootfs_url }}"
+          FNAME="$(basename "${URL%%\?*}")"
+          [ -n "$FNAME" ] || FNAME="rootfs.tar.gz"
+          curl -fL --retry 3 --retry-delay 5 -o "build/rootfs-dl/${FNAME}" "$URL"
+          echo "rootfs_file=build/rootfs-dl/${FNAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Build CSOT & BOE fastboot firmware images
+        id: fw
+        run: |
+          set -euo pipefail
+          DISTRO_NAME="${{ inputs.distro_name }}"
+          RAW_PASS="${{ inputs.root_password }}"
+          EFFECTIVE_PASS="${RAW_PASS:-$DISTRO_NAME}"
+          DISTRO_SLUG="$(echo "$DISTRO_NAME" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9._-]+/-/g; s/^-+|-+$//g')"
+          [ -n "$DISTRO_SLUG" ] || DISTRO_SLUG="linux"
+
+          EXTRA_ARGS=()
+          if [ -n "${{ inputs.extra_pkgs }}" ]; then
+            EXTRA_ARGS=(--extra-pkgs "${{ inputs.extra_pkgs }}")
+          fi
+
+          sudo ./elish.sh firmware \
+            --rootfs "${{ steps.rootfs.outputs.rootfs_file }}" \
+            --driver-pkg "dist/elish-driver-pkg-latest.tar.gz" \
+            --panel csot \
+            --root-pass "$EFFECTIVE_PASS" \
+            --install-deps \
+            "${EXTRA_ARGS[@]}"
+
+          # 将默认 esp.img 重命名为 esp-csot.img，并基于同一份 ESP 生成 esp-boe.img
+          mv -f dist/firmware/esp.img dist/firmware/esp-csot.img
+          cp -f dist/firmware/esp-csot.img dist/firmware/esp-boe.img
+          sed 's|@esp:/elish-.*\.dtb|@esp:/elish-boe.dtb|g' esp/simpleinit.uefi.cfg > build/simpleinit-boe.cfg
+          mcopy -o -i dist/firmware/esp-boe.img build/simpleinit-boe.cfg ::/simpleinit.uefi.cfg
+
+          {
+            echo "effective_pass=${EFFECTIVE_PASS}"
+            echo "distro_slug=${DISTRO_SLUG}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compress, split (>2GB), and prepare release notes
+        id: meta
+        run: |
+          set -euo pipefail
+          BUILD_TIME="$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S CST')"
+          DATE_TAG="$(TZ='Asia/Shanghai' date '+%Y%m%d')"
+          DISTRO_NAME="${{ inputs.distro_name }}"
+          DISTRO_SLUG="${{ steps.fw.outputs.distro_slug }}"
+          EFFECTIVE_PASS="${{ steps.fw.outputs.effective_pass }}"
+          EXTRA_PKGS="${{ inputs.extra_pkgs }}"
+          RELEASE_TAG="firmware-${DISTRO_SLUG}-${DATE_TAG}-r${GITHUB_RUN_NUMBER}"
+
+          mkdir -p release-assets
+          ARCHIVE_NAME="xiaomi-elish-${DISTRO_SLUG}-firmware-${DATE_TAG}.tar.gz"
+          ARCHIVE_PATH="release-assets/${ARCHIVE_NAME}"
+
+          tar -C dist/firmware -czf "$ARCHIVE_PATH" \
+            edk2-boot.img \
+            esp-csot.img \
+            esp-boe.img \
+            rootfs.img \
+            pre-flash-verify.txt
+
+          SIZE_BYTES="$(stat -c '%s' "$ARCHIVE_PATH")"
+          SIZE_HUMAN="$(du -h "$ARCHIVE_PATH" | awk '{print $1}')"
+
+          IS_SPLIT=false
+          # GitHub Releases 单文件上限 2GiB (2147483648 bytes)，超过 1.9GiB 自动分片
+          if [ "$SIZE_BYTES" -gt 2000000000 ]; then
+            IS_SPLIT=true
+            split -b 1900M -d -a 3 "$ARCHIVE_PATH" "${ARCHIVE_PATH}.part-"
+            rm -f "$ARCHIVE_PATH"
+          fi
+
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
+          cat > release-notes.md <<EOF
+          ## Xiaomi Pad 5 Pro (xiaomi-elish) ${DISTRO_NAME} Fastboot 固件
+
+          - **构建时间**：${BUILD_TIME}
+          - **Linux 发行版本**：${DISTRO_NAME}
+          - **默认主机名**：\`xiaomi-elish\`
+          - **默认账户**：用户名 \`root\` / 密码 \`${EFFECTIVE_PASS}\`
+          - **内核与驱动包**：${{ steps.drv.outputs.driver_source }} (${{ steps.drv.outputs.kernel_info }})
+          - **Rootfs 来源**：${{ inputs.rootfs_url }}
+          - **额外安装依赖**：${EXTRA_PKGS:-无（仅安装项目基础依赖）}
+          - **固件压缩包体积**：\`${SIZE_HUMAN}\` (${SIZE_BYTES} bytes)
+          EOF
+
+          if [ "$IS_SPLIT" = "true" ]; then
+            cat >> release-notes.md <<EOF
+
+          ### 分片合并说明（压缩包超过 2GB 已自动分片）
+          下载全部 \`${ARCHIVE_NAME}.part-*\` 与 \`SHA256SUMS.txt\` 到同一目录后合并解压：
+          \`\`\`bash
+          # Linux / macOS / WSL
+          cat ${ARCHIVE_NAME}.part-* > ${ARCHIVE_NAME}
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          tar -xzf ${ARCHIVE_NAME}
+          \`\`\`
+          \`\`\`cmd
+          :: Windows CMD
+          copy /b ${ARCHIVE_NAME}.part-* ${ARCHIVE_NAME}
+          tar -xzf ${ARCHIVE_NAME}
+          \`\`\`
+          EOF
+          else
+            cat >> release-notes.md <<EOF
+
+          ### 解压说明
+          \`\`\`bash
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          tar -xzf ${ARCHIVE_NAME}
+          \`\`\`
+          EOF
+          fi
+
+          cat >> release-notes.md <<EOF
+
+          ### Fastboot 刷机教程
+          压缩包内包含：
+          - \`edk2-boot.img\`：EDK2 UEFI 引导镜像
+          - \`esp-csot.img\`：华星光电（CSOT）屏幕用 ESP 分区镜像
+          - \`esp-boe.img\`：京东方（BOE）屏幕用 ESP 分区镜像
+          - \`rootfs.img\`：${DISTRO_NAME} 系统根文件系统镜像
+
+          1. 平板进入 Fastboot 模式后连接电脑，刷入对应屏幕版本的镜像（以当前激活槽位 \`a\` 为例，若在 \`b\` 槽位请替换为 \`boot_b\`）：
+             \`\`\`bash
+             fastboot flash boot_a edk2-boot.img
+             # 华星光电屏刷 esp-csot.img；京东方屏刷 esp-boe.img
+             fastboot flash esp esp-csot.img
+             fastboot flash linux rootfs.img
+             fastboot reboot
+             \`\`\`
+          2. 首次开机后会自动扩容根文件系统、配置网络与硬件驱动。
+
+          ### USB 网卡 SSH 连接说明
+          1. 用数据线将平板连接电脑，电脑会识别出 **USB RNDIS 网卡**。
+          2. 在电脑网络适配器中为该 USB 网卡手动设置静态 IPv4：
+             - **IP 地址**：\`172.16.42.2\`
+             - **子网掩码**：\`255.255.255.0\`
+             - **网关/DNS**：留空即可
+          3. 使用 SSH 连接平板：
+             \`\`\`bash
+             ssh root@172.16.42.1
+             \`\`\`
+             输入密码 \`${EFFECTIVE_PASS}\` 登录后，可执行 \`elish-verify\` 查看全部驱动与硬件自检状态。
+          EOF
+
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.meta.outputs.release_tag }}" \
+            release-assets/* \
+            --title "Firmware ${{ inputs.distro_name }} (${{ steps.fw.outputs.distro_slug }}-${{ github.run_number }})" \
+            --notes-file release-notes.md

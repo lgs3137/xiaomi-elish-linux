@@ -1,0 +1,117 @@
+name: Build Kernel & Driver Package
+
+on:
+  workflow_dispatch:
+    inputs:
+      kernel_branch:
+        description: '内核 Git 分支 (默认 7.3.0-dev)'
+        required: true
+        default: '7.3.0-dev'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-kernel:
+    name: Build Kernel (${{ inputs.kernel_branch }})
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup build environment
+        run: ./elish.sh setup
+
+      - name: Build kernel & package driver
+        run: |
+          ./elish.sh kernel --branch "${{ inputs.kernel_branch }}"
+          ./elish.sh package
+
+      - name: Collect metadata & prepare release assets
+        id: meta
+        run: |
+          set -euo pipefail
+          source build/kernel-out/kernel.env
+          BUILD_TIME="$(TZ='Asia/Shanghai' date '+%Y-%m-%d %H:%M:%S CST')"
+          KERNEL_COMMIT="$(git -C build/linux-src rev-parse HEAD)"
+          KERNEL_COMMIT_SHORT="$(git -C build/linux-src rev-parse --short HEAD)"
+          KERNEL_SUBJECT="$(git -C build/linux-src log -1 --pretty=%s)"
+          TAG_SAFE_BRANCH="$(echo "${KERNEL_BRANCH}" | tr '/:' '--')"
+          RELEASE_TAG="kernel-${TAG_SAFE_BRANCH}-r${GITHUB_RUN_NUMBER}"
+
+          mkdir -p release-assets
+          PKG_FILE="dist/elish-driver-pkg-${KVER}.tar.gz"
+          cp -f "$PKG_FILE" "release-assets/"
+          ASSET_BASE="elish-driver-pkg-${KVER}.tar.gz"
+          ASSET_PATH="release-assets/${ASSET_BASE}"
+          SIZE_BYTES="$(stat -c '%s' "$ASSET_PATH")"
+          SIZE_HUMAN="$(du -h "$ASSET_PATH" | awk '{print $1}')"
+
+          IS_SPLIT=false
+          # GitHub Releases 单文件上限 2GiB (2147483648 bytes)，超过 1.9GiB 自动分片
+          if [ "$SIZE_BYTES" -gt 2000000000 ]; then
+            IS_SPLIT=true
+            split -b 1900M -d -a 3 "$ASSET_PATH" "${ASSET_PATH}.part-"
+            rm -f "$ASSET_PATH"
+          fi
+
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+
+          cat > release-notes.md <<EOF
+          ## Xiaomi Pad 5 Pro (xiaomi-elish) 内核与通用驱动包
+
+          - **构建时间**：${BUILD_TIME}
+          - **内核版本**：\`${KVER}\`
+          - **内核分支**：\`${KERNEL_BRANCH}\`
+          - **内核 Commit**：\`${KERNEL_COMMIT}\` (${KERNEL_SUBJECT})
+          - **原始体积**：\`${SIZE_HUMAN}\` (${SIZE_BYTES} bytes)
+          EOF
+
+          if [ "$IS_SPLIT" = "true" ]; then
+            cat >> release-notes.md <<EOF
+
+          ### 分片合并说明（单文件超过 2GB 已自动分片）
+          \`\`\`bash
+          # Linux / macOS / WSL
+          cat ${ASSET_BASE}.part-* > ${ASSET_BASE}
+          sha256sum -c SHA256SUMS.txt --ignore-missing
+          \`\`\`
+          \`\`\`cmd
+          :: Windows CMD
+          copy /b ${ASSET_BASE}.part-* ${ASSET_BASE}
+          \`\`\`
+          EOF
+          fi
+
+          cat >> release-notes.md <<EOF
+
+          ### 通用驱动包使用说明
+          1. **在线安装到平板现有 Linux 系统**：
+             \`\`\`bash
+             tar -xzf ${ASSET_BASE}
+             cd elish-driver-pkg-${KVER}
+             # 华星光电屏用 --panel csot，京东方屏用 --panel boe
+             sudo ./install.sh --panel csot
+             sudo elish-verify
+             \`\`\`
+          2. **离线集成到 Rootfs**：
+             在本仓库触发 \`Build Firmware\` 工作流时，默认会自动拉取最近一次成功构建的驱动包进行打包（无需重复编译内核）。
+          EOF
+
+          {
+            echo "release_tag=${RELEASE_TAG}"
+            echo "kver=${KVER}"
+            echo "kernel_branch=${KERNEL_BRANCH}"
+            echo "kernel_commit=${KERNEL_COMMIT_SHORT}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ steps.meta.outputs.release_tag }}" \
+            release-assets/* \
+            --title "Kernel ${{ steps.meta.outputs.kver }} (${{ steps.meta.outputs.kernel_branch }} @ ${{ steps.meta.outputs.kernel_commit }})" \
+            --notes-file release-notes.md
