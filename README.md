@@ -52,7 +52,7 @@ docs/                     详细中英文编译、集成与校验文档
 ./elish.sh package
 
 # 3. （可选）集成任意 rootfs 并直接打包 Fastboot 镜像
-./elish.sh firmware --rootfs /path/to/deepin_rootfs.tar.gz --panel csot --root-pass 123456
+./elish.sh firmware --rootfs /path/to/deepin_rootfs.tar.gz --panel csot --root-pass 123456 --install-deps
 
 # 或一条命令全流程完成：
 ./elish.sh all --branch 7.3.0-dev --rootfs /path/to/deepin-wsl-rootfs-arm64.tar.gz --panel csot --root-pass 123456 --install-deps
