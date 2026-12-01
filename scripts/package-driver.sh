@@ -27,8 +27,7 @@ mkdir -p "$ROOTFS"/{boot,usr/lib/modules,usr/lib/firmware,usr/share/qcom/sm8250/
 cp -f "$OUT_DIR/esp/Image" "$ROOTFS/boot/"
 cp -f "$OUT_DIR/esp/elish-csot.dtb" "$ROOTFS/boot/"
 cp -f "$OUT_DIR/esp/elish-boe.dtb" "$ROOTFS/boot/"
-cp -f "$PROJ_ROOT/esp/SwitchSlotsApp.efi" "$ROOTFS/boot/"
-cp -f "$PROJ_ROOT/esp/simpleinit.uefi.cfg" "$ROOTFS/boot/"
+cp -rf "$PROJ_ROOT/esp/"* "$ROOTFS/boot/"
 
 # 2. Kernel modules
 cp -a "$OUT_DIR/modules/lib/modules/." "$ROOTFS/usr/lib/modules/"

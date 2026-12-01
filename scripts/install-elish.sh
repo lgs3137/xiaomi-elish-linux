@@ -218,10 +218,11 @@ chmod 755 "$(p /usr/local/bin/elish-btaddr.sh)" "$(p /usr/local/bin/elish-usb-rn
           "$(p /usr/local/bin/qbootctl)" "$(p /usr/local/bin/elish-verify)" 2>/dev/null || true
 chmod 755 "$(p /etc/init.d/elish-btaddr)" "$(p /etc/init.d/elish-usb-rndis)" "$(p /etc/init.d/elish-resize-fs)" "$(p /etc/init.d/pcie-rescan)" "$(p /etc/init.d/qbootctl)" 2>/dev/null || true
 
-# 2. Configure panel DTB in simpleinit.uefi.cfg
+# 2. Configure panel DTB in simpleinit.uefi.cfg and grub.cfg
 if [ "$SKIP_BOOT" -eq 0 ] && [ -f "$(p /boot/simpleinit.uefi.cfg)" ]; then
     sed -i "s|@esp:/elish-.*\.dtb|@esp:/elish-${PANEL}.dtb|g" "$(p /boot/simpleinit.uefi.cfg)"
-    log "Configured simpleinit.uefi.cfg for panel: elish-${PANEL}.dtb"
+    sed -i "s|elish-.*\.dtb|elish-${PANEL}.dtb|g" "$(p /boot/EFI/BOOT/grub.cfg)"
+    log "Configured simpleinit.uefi.cfg and grub.cfg for panel: elish-${PANEL}.dtb"
 fi
 
 # 3. Merge /etc/fstab safely

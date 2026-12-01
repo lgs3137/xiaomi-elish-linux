@@ -334,13 +334,13 @@ cp -f "$PROJ_ROOT/edk2/boot-elish.img" "$OUT_DIR/edk2-boot.img"
 ESP_USED_MB=$(du -sm "$ROOTFS_STAGE/boot" | awk '{print $1}')
 if [ "$ESP_SIZE_MB" -eq 0 ]; then
     ESP_SIZE_MB=$((ESP_USED_MB + 16))
-    # FAT32 requires >= ~33MB; clamp to 40MB minimum
-    [ "$ESP_SIZE_MB" -lt 40 ] && ESP_SIZE_MB=40
+    # FAT32 with 4K logical sectors (-S 4096 for UFS) requires >= 65525 * 4KiB (~256MB)
+    [ "$ESP_SIZE_MB" -lt 260 ] && ESP_SIZE_MB=260
 fi
-log_info "Building esp.img (${ESP_SIZE_MB}MB FAT32, used=${ESP_USED_MB}MB)..."
+log_info "Building esp.img (${ESP_SIZE_MB}MB FAT32, 4K sectors, used=${ESP_USED_MB}MB)..."
 ESP_IMG="$OUT_DIR/esp.img"
 dd if=/dev/zero of="$ESP_IMG" bs=1M count=0 seek="$ESP_SIZE_MB" status=none
-mkfs.vfat -F 32 -n "ESP" "$ESP_IMG" >/dev/null
+mkfs.vfat -F 32 -S 4096 -n "ESP" "$ESP_IMG" >/dev/null
 MTOOLS_SKIP_CHECK=1 mcopy -i "$ESP_IMG" -s "$ROOTFS_STAGE/boot/"* ::/
 
 # 5. Build rootfs.img (ext4 via mke2fs -d, no loop mount needed)
