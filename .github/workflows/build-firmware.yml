@@ -129,10 +129,11 @@ jobs:
             "${EXTRA_ARGS[@]}"
 
           # 将默认 esp.img 重命名为 esp-csot.img，并基于同一份 ESP 生成 esp-boe.img
-          mv -f dist/firmware/esp.img dist/firmware/esp-csot.img
-          cp -f dist/firmware/esp-csot.img dist/firmware/esp-boe.img
+          sudo mv -f dist/firmware/esp.img dist/firmware/esp-csot.img
+          sudo cp -f dist/firmware/esp-csot.img dist/firmware/esp-boe.img
           sed 's|@esp:/elish-.*\.dtb|@esp:/elish-boe.dtb|g' esp/simpleinit.uefi.cfg > build/simpleinit-boe.cfg
-          mcopy -o -i dist/firmware/esp-boe.img build/simpleinit-boe.cfg ::/simpleinit.uefi.cfg
+          sudo mcopy -o -i dist/firmware/esp-boe.img build/simpleinit-boe.cfg ::/simpleinit.uefi.cfg
+          sudo chown -R "$(id -u):$(id -g)" dist/firmware
 
           {
             echo "effective_pass=${EFFECTIVE_PASS}"
