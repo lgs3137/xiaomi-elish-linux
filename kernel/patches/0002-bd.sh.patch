@@ -1,0 +1,30 @@
+diff --git a/bd.sh b/bd.sh
+new file mode 100644
+index 000000000..77f883526
+--- /dev/null
++++ b/bd.sh
+@@ -0,0 +1,23 @@
++#!/usr/bin/env bash
++set -euo pipefail
++
++OUT_DIR="/root/xiaomi-elish-linux/nhbd"
++mkdir -p "$OUT_DIR"
++
++# 1) 新文件登记（不暂存内容）
++git ls-files --others --exclude-standard -z | xargs -0 -r git add -N
++
++# 2) 取改动文件清单（NUL 分隔，避免空格/中文文件名出错）
++mapfile -d '' FILES < <(git diff --name-only -z HEAD)
++
++i=0
++for f in "${FILES[@]}"; do
++    i=$((i+1))
++    # 把路径里的 / 换成 __ ，保证补丁文件名安全（不会在 OUT_DIR 下建子目录）
++    safe_name="${f//\//__}"
++    patch_file=$(printf "%s/%04d-%s.patch" "$OUT_DIR" "$i" "$safe_name")
++
++    # --binary 兼容二进制；--src-prefix/--dst-prefix 保持默认 a/ b/ 即可
++    git diff HEAD --binary -- "$f" > "$patch_file"
++    echo "exported: $patch_file  <- $f"
++done
+\ No newline at end of file

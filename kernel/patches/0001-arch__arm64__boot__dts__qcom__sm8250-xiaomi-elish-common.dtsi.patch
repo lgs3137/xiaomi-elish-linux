@@ -1,0 +1,169 @@
+diff --git a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+index da3911888..f7957b5a4 100644
+--- a/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-xiaomi-elish-common.dtsi
+@@ -563,15 +563,6 @@ &camss {
+ 	vdda-pll-supply = <&vreg_l9a_1p2>;
+ 
+ 	ports {
+-		port@0 {
+-			csiphy0_ep: endpoint {
+-				clock-lanes = <7>;
+-				data-lanes = <0 1>;
+-				bus-type = <MEDIA_BUS_TYPE_CSI2_DPHY>;
+-				remote-endpoint = <&hi556_depth_ep>;
+-			};
+-		};
+-
+ 		port@1 {
+ 			csiphy1_ep: endpoint {
+ 				clock-lanes = <7>;
+@@ -632,6 +623,7 @@ &cci0_i2c1 {
+ 	camera_depth: camera@20 {
+ 		compatible = "hynix,hi556";
+ 		reg = <0x20>;
++		status = "disabled";
+ 
+ 		avdd-supply = <&vreg_l3p>;
+ 		dovdd-supply = <&vreg_l1c_1p8>;
+@@ -650,13 +642,6 @@ camera_depth: camera@20 {
+ 		orientation = <1>; /* Rear facing */
+ 		rotation = <270>;
+ 
+-		port {
+-			hi556_depth_ep: endpoint {
+-				data-lanes = <1 2>;
+-				link-frequencies = /bits/ 64 <437000000>;
+-				remote-endpoint = <&csiphy0_ep>;
+-			};
+-		};
+ 	};
+ };
+ 
+@@ -1319,6 +1304,10 @@ &q6asmdai {
+ 	dai@0 {
+ 		reg = <0>;
+ 	};
++
++	dai@1 {
++		reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
++	};
+ };
+ 
+ &slpi {
+@@ -1332,6 +1321,21 @@ &sound {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&tert_tdm_active>;
+ 
++	audio-routing =
++		"AMIC1", "MIC BIAS1",
++		"AMIC2", "MIC BIAS2",
++		"AMIC3", "MIC BIAS3",
++		"AMIC4", "MIC BIAS3",
++		"AMIC5", "MIC BIAS4",
++		"ADC1", "AMIC1",
++		"ADC2", "AMIC2",
++		"ADC3", "AMIC3",
++		"ADC4", "AMIC4",
++		"TX SWR_ADC0", "ADC1_OUTPUT",
++		"TX SWR_ADC1", "ADC2_OUTPUT",
++		"TX SWR_ADC2", "ADC3_OUTPUT",
++		"TX SWR_ADC3", "ADC4_OUTPUT";
++
+ 	mm1-dai-link {
+ 		link-name = "MultiMedia1";
+ 
+@@ -1340,6 +1344,14 @@ cpu {
+ 		};
+ 	};
+ 
++	mm2-dai-link {
++		link-name = "MultiMedia2";
++
++		cpu {
++			sound-dai = <&q6asmdai MSM_FRONTEND_DAI_MULTIMEDIA2>;
++		};
++	};
++
+ 	speaker-dai-link {
+ 		link-name = "Tertiary TDM Playback";
+ 
+@@ -1358,6 +1370,21 @@ codec {
+ 			            <&cs35l41_brh 0>, <&cs35l41_brl 0>;
+ 		};
+ 	};
++	wcd-capture-dai-link {
++		link-name = "WCD Capture";
++
++		cpu {
++			sound-dai = <&q6afedai TX_CODEC_DMA_TX_3>;
++		};
++
++		codec {
++			sound-dai = <&wcd938x 1>, <&swr2 0>, <&txmacro 0>;
++		};
++
++		platform {
++			sound-dai = <&q6routing>;
++		};
++	};
+ };
+ 
+ &spi4 {
+@@ -1658,3 +1685,56 @@ &venus {
+ 	firmware-name = "qcom/sm8250/xiaomi/elish/venus.mbn";
+ 	status = "okay";
+ };
++
++&rxmacro {
++	status = "okay";
++};
++
++&txmacro {
++	status = "okay";
++};
++
++&swr1 {
++	status = "okay";
++
++	wcd_rx: wcd9380-rx@0,4 {
++		compatible = "sdw20217010d00";
++		reg = <0 4>;
++		qcom,rx-port-mapping = <1 2 3 4 5>;
++	};
++};
++
++&swr2 {
++	status = "okay";
++
++	wcd_tx: wcd9380-tx@0,3 {
++		compatible = "sdw20217010d00";
++		reg = <0 3>;
++		qcom,tx-port-mapping = <2 3 4 5>;
++	};
++};
++
++&{/} {
++	wcd938x: audio-codec {
++		compatible = "qcom,wcd9380-codec";
++
++		reset-gpios = <&tlmm 32 GPIO_ACTIVE_LOW>;
++
++		vdd-buck-supply = <&vreg_s4a_1p8>;
++		vdd-rxtx-supply = <&vreg_s4a_1p8>;
++		vdd-io-supply = <&vreg_s4a_1p8>;
++		vdd-mic-bias-supply = <&vreg_bob>;
++
++		qcom,micbias1-microvolt = <2750000>;
++		qcom,micbias2-microvolt = <2750000>;
++		qcom,micbias3-microvolt = <2750000>;
++		qcom,micbias4-microvolt = <2750000>;
++		qcom,mbhc-buttons-vthreshold-microvolt = <75000 150000 237000 500000 500000 500000 500000 500000>;
++		qcom,mbhc-headset-vthreshold-microvolt = <1700000>;
++		qcom,mbhc-headphone-vthreshold-microvolt = <50000>;
++		qcom,rx-device = <&wcd_rx>;
++		qcom,tx-device = <&wcd_tx>;
++
++		#sound-dai-cells = <1>;
++	};
++};
