@@ -247,6 +247,13 @@ jobs:
              ssh root@172.16.42.1
              \`\`\`
              输入密码 \`${EFFECTIVE_PASS}\` 登录后，可执行 \`elish-verify\` 查看全部驱动与硬件自检状态。
+
+          ### 连接WiFi
+          \`\`\`bash
+          nmcli device wifi connect "WiFi名称" password "WiFi密码"
+          # 查看WiFi连接情况
+          nmcli device status
+          \`\`\`
           EOF
 
           echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
